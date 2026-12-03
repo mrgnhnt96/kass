@@ -14,6 +14,7 @@ use crate::widgets::{
 use crate::word_diff::{MergedKind, count_words, diff_words, summarize_changes};
 use chrono::Local;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
@@ -33,11 +34,11 @@ pub(crate) fn is_voice_edit(capture: &CaptureResponse) -> bool {
 /// The transcript's size: big for a few words, smaller as it grows.
 fn text_size(words: usize) -> (Pixels, Pixels) {
     if words <= 6 {
-        (px(26.), px(32.5))
+        (px(20.), px(28.))
     } else if words <= 25 {
-        (px(20.), px(31.))
+        (px(17.), px(26.))
     } else {
-        (px(16.), px(25.6))
+        (px(15.), px(23.))
     }
 }
 
@@ -80,10 +81,30 @@ impl CapturesPage {
             }
             Some(_) => self.render_dictation(window, cx).into_any_element(),
         };
+        // Measure the column so the details panel can step aside when the
+        // transcript would be too cramped beside it.
+        let page = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let width = bounds.size.width;
+                page.update(cx, |page, cx| {
+                    if page.detail_width != width {
+                        page.detail_width = width;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
+            .child(measure)
             .child(header)
             .child(div().flex_1().min_h_0().flex().child(body))
     }
@@ -193,7 +214,7 @@ impl CapturesPage {
                 })
                 .on_click(cx.listener(|page, _, window, cx| page.ask_delete(window, cx))),
         );
-        let open = self.details_open;
+        let open = self.details_shown();
         let label = tr!(if open {
             "captures-details-hide"
         } else {
@@ -216,7 +237,7 @@ impl CapturesPage {
                     .build(window, cx)
             })
             .on_click(cx.listener(|page, _, _, cx| {
-                page.details_open = !page.details_open;
+                page.toggle_details();
                 cx.notify();
             })),
         )
@@ -391,7 +412,7 @@ impl CapturesPage {
             .size_full()
             .flex()
             .child(main)
-            .when(self.details_open, |d| d.child(self.render_inspector(cx)))
+            .when(self.details_shown(), |d| d.child(self.render_inspector(cx)))
     }
 
     fn render_transcript(
@@ -430,26 +451,10 @@ impl CapturesPage {
         }
         top = top.child(div().flex_1());
         if !editing {
-            if saved.is_none() {
-                let help = detail.help_open;
-                top = top.child(
-                    icon_button("transcript-help", IconName::CircleQuestionMark, cx)
-                        .size(px(28.))
-                        .when(help, |b| b.text_color(t.foreground))
-                        .tooltip(|window, cx| {
-                            Tooltip::new(tr!("captures-feedback-about")).build(window, cx)
-                        })
-                        .on_click(cx.listener(|page, _, _, cx| {
-                            if let Some(detail) = &mut page.detail {
-                                detail.help_open = !detail.help_open;
-                                cx.notify();
-                            }
-                        })),
-                );
-            }
             top = top.child(
                 div()
                     .id("transcript-alter")
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -481,6 +486,7 @@ impl CapturesPage {
                 cx,
             )
             .size(px(28.))
+            .flex_none()
             .tooltip(|window, cx| Tooltip::new(tr!("captures-panel-copy")).build(window, cx))
             .on_click(
                 cx.listener(move |page, _, window, cx| page.copy(copy_text.clone(), window, cx)),
@@ -502,16 +508,6 @@ impl CapturesPage {
             .pt(px(16.))
             .pb(px(24.))
             .child(top);
-        if detail.help_open && !editing && saved.is_none() {
-            card = card.child(
-                div()
-                    .mt(px(-4.))
-                    .text_size(metrics::TEXT_XS)
-                    .line_height(px(19.5))
-                    .text_color(t.muted_foreground)
-                    .child(tr!("captures-feedback-description")),
-            );
-        }
 
         // The text sits in the same box whether it is shown or being edited,
         // down to the 1px border, so tapping in never moves a word.
@@ -536,8 +532,13 @@ impl CapturesPage {
                     .child(
                         // No frame of its own: the surface is the frame, and
                         // the type matches the shown text exactly.
+                        // XSmall keeps the editor's own inset to 4px across
+                        // and none down; the surface's padding makes up the
+                        // rest, so the text lands where the shown text was.
                         Textarea::new(&detail.editor)
                             .appearance(false)
+                            .xsmall()
+                            .mx(px(-4.))
                             .text_size(size)
                             .line_height(line)
                             .font_weight(FontWeight::MEDIUM),
@@ -1365,7 +1366,7 @@ impl CapturesPage {
             .size_full()
             .flex()
             .child(main)
-            .when(self.details_open, |d| {
+            .when(self.details_shown(), |d| {
                 d.child(self.render_command_inspector(&capture, cx))
             })
     }
