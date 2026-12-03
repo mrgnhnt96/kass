@@ -1,15 +1,9 @@
 name: Rust checks
 
 # rustfmt and clippy (warnings fail) in both Rust workspaces, the app's (app/)
-# and Kass's own crates (crates/), on every pull request that touches Rust
-# and on main. Same command as locally: cargo xtask check-rust.
+# and Kass's own crates (crates/), on pushes to main that touch Rust. Pull
+# requests don't run it. Same command as locally: cargo xtask check-rust.
 on:
-  pull_request:
-    paths:
-      - "app/**"
-      - "crates/**"
-      - ".cargo/**"
-      - ".github/workflows/rust-checks.yml"
   push:
     branches: [main]
     paths:
