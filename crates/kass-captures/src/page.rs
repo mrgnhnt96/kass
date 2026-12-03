@@ -86,7 +86,6 @@ pub(crate) struct Detail {
     pub player: Option<Entity<PlayerView>>,
     pub changes_open: bool,
     pub heard_open: bool,
-    pub help_open: bool,
     pub copied: bool,
     /// A phrase's popover, opened from the text it wrote.
     pub phrase_open: Option<OpenPhrase>,
@@ -144,7 +143,12 @@ pub struct CapturesPage {
     pub(crate) habits: Vec<WritingStyleHabit>,
     pub(crate) filter: CaptureAppFilter,
     pub(crate) apps_open: bool,
+    /// Whether the details panel shows when the detail column has room.
     pub(crate) details_open: bool,
+    /// Whether it shows anyway while the column is too narrow for it.
+    pub(crate) details_peek: bool,
+    /// The detail column's width at the last paint.
+    pub(crate) detail_width: Pixels,
     pub(crate) search: Entity<InputState>,
     pub(crate) query: String,
     pub(crate) selected: Option<String>,
@@ -174,6 +178,26 @@ impl Drop for CapturesPage {
 }
 
 impl CapturesPage {
+    /// The detail column needs this much beside the details panel before
+    /// the panel shows on its own; narrower, it waits to be asked for.
+    const DETAILS_ROOM: Pixels = px(640.);
+
+    pub(crate) fn details_shown(&self) -> bool {
+        if self.detail_width >= Self::DETAILS_ROOM {
+            self.details_open
+        } else {
+            self.details_peek
+        }
+    }
+
+    pub(crate) fn toggle_details(&mut self) {
+        if self.detail_width >= Self::DETAILS_ROOM {
+            self.details_open = !self.details_open;
+        } else {
+            self.details_peek = !self.details_peek;
+        }
+    }
+
     pub fn new(
         client: ApiClient,
         host: Rc<dyn CapturesHost>,
@@ -214,6 +238,8 @@ impl CapturesPage {
             filter: CaptureAppFilter::All,
             apps_open: true,
             details_open: true,
+            details_peek: false,
+            detail_width: px(f32::MAX),
             search,
             query: String::new(),
             selected: None,
@@ -586,7 +612,6 @@ impl CapturesPage {
             player,
             changes_open: false,
             heard_open: false,
-            help_open: false,
             copied: false,
             phrase_open: None,
             phrase_hover: None,
@@ -1509,7 +1534,7 @@ impl Render for CapturesPage {
                 page.search.update(cx, |s, cx| s.focus(window, cx));
             }))
             .on_action(cx.listener(|page, _: &ToggleDetails, _, cx| {
-                page.details_open = !page.details_open;
+                page.toggle_details();
                 cx.notify();
             }))
             .on_action(
